@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Tá Lả Pro - Gevent Edition</title>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #1a1a1a; color: white; text-align: center; margin: 0; padding: 20px; }
+        .card { 
+            display: inline-block; width: 65px; height: 95px; background: white; border-radius: 8px; margin: 5px;
+            color: black; font-weight: bold; font-size: 22px; line-height: 95px; cursor: pointer;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.5); vertical-align: top;
+        }
+        .red { color: #e74c3c; } .black { color: #2c3e50; }
+        #lobby { background: #2c3e50; padding: 30px; border-radius: 15px; width: 350px; margin: 50px auto; }
+        .btn { padding: 12px 20px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; margin: 5px; }
+        .btn-quit { background: #c0392b; color: white; margin-top: 20px; }
+        .score-pill { display: inline-block; background: #34495e; padding: 5px 15px; border-radius: 20px; margin: 5px; border: 1px solid #7f8c8d; }
+    </style>
+</head>
+<body>
+    <div id="lobby">
+        <h2>Tá Lả Online</h2>
+        <input type="text" id="username" placeholder="Enter Name" style="width:80%; padding:10px; margin-bottom:10px;">
+        <button class="btn" style="background:#3498db; color:white;" onclick="createRoom()">Create Room</button>
+        <hr style="border:0; border-top:1px solid #555; margin:20px 0;">
+        <input type="text" id="room-input" placeholder="Room Code" style="width:80%; padding:10px; margin-bottom:10px;">
+        <button class="btn" style="background:#2ecc71; color:white;" onclick="joinRoom()">Join Room</button>
+    </div>
+
+    <div id="game-ui" style="display:none;">
+        <h3 id="room-header"></h3>
+        <div id="scoreboard"></div>
+        <p id="game-status" style="font-size:1.3em; color:#f1c40f;"></p>
+        
+        <div style="background:#34495e; padding:20px; border-radius:10px; min-height:120px; margin-bottom:20px;">
+            <h4>Pile:</h4>
+            <div id="pile-area"></div>
+        </div>
+
+        <div id="turn-actions">
+            <button id="draw-btn" class="btn" style="background:#27ae60; color:white;" onclick="send('draw')">Draw Card</button>
+            <button id="eat-btn" class="btn" style="background:#e67e22; color:white;" onclick="send('eat')">Eat Discard</button>
+        </div>
+
+        <h4>Your Hand:</h4>
+        <div id="hand-area"></div>
+        <div id="owner-panel"></div>
+        <button class="btn btn-quit" onclick="quitMatch()">Quit Match</button>
+    </div>
+
+    <script>
+        const socket = io();
+        let user = "", room = "", isOwner = false;
+
+        function createRoom() {
+            user = document.getElementById('username').value.toLowerCase();
+            socket.emit('create_room', {username: user});
+        }
+
+        function joinRoom() {
+            user = document.getElementById('username').value.toLowerCase();
+            room = document.getElementById('room-input').value.toUpperCase();
+            socket.emit('join_room', {username: user, room: room});
+        }
+
+        socket.on('room_data', data => renderLobby(data));
+        socket.on('game_terminated', data => { alert(data.msg); renderLobby(data); });
+
+        function renderLobby(data) {
+            room = data.room;
+            isOwner = (data.owner === user);
+            document.getElementById('lobby').style.display = 'none';
+            document.getElementById('game-ui').style.display = 'block';
+            document.getElementById('room-header').innerText = `Room: ${room} | Owner: ${data.owner}`;
+            
+            const panel = document.getElementById('owner-panel');
+            panel.innerHTML = "";
+            if (isOwner) {
+                if (data.players.length === 4) {
+                    panel.innerHTML = `<button class="btn" style="background:#f1c40f; width:100%; font-size:1.2em;" onclick="socket.emit('start_game',{room:room, user:user})">START MATCH</button>`;
+                } else {
+                    panel.innerHTML = `<p>Waiting for players (${data.players.length}/4)...</p>`;
+                }
+            }
+        }
+
+        function send(type, card = null) {
+            socket.emit('action', {room: room, user: user, type: type, card: card});
+        }
+
+        function quitMatch() {
+            if(confirm("Stop the game for everyone?")) socket.emit('quit_game', {room: room, user: user});
+        }
+
+        socket.on('sync', data => {
+            document.getElementById('game-status').innerText = `${data.turn}'s Turn (${data.phase})`;
+            
+            const sArea = document.getElementById('scoreboard');
+            sArea.innerHTML = "";
+            for (let p in data.balances) sArea.innerHTML += `<span class="score-pill">${p}: ${data.balances[p]}</span>`;
+
+            const hArea = document.getElementById('hand-area');
+            hArea.innerHTML = "";
+            (data.hands[user] || []).forEach(c => {
+                const d = document.createElement('div');
+                d.className = `card ${c.color}`;
+                d.innerHTML = c.rank + c.suit;
+                d.onclick = () => send('discard', c);
+                hArea.appendChild(d);
+            });
+
+            const pArea = document.getElementById('pile-area');
+            pArea.innerHTML = "";
+            if(data.pile.length > 0) {
+                const last = data.pile[data.pile.length-1];
+                pArea.innerHTML = `<div class="card ${last.color}">${last.rank}${last.suit}</div>`;
+            }
+
+            document.getElementById('draw-btn').disabled = (data.turn !== user || data.phase !== 'selection');
+            document.getElementById('eat-btn').disabled = (data.turn !== user || data.phase !== 'selection' || data.pile.length === 0);
+        });
+
+        socket.on('game_over', data => { alert(`Winner! ${data.type}`); });
+        socket.on('error', m => alert(m));
+    </script>
+</body>
+</html>
