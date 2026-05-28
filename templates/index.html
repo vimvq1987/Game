@@ -1,127 +1,188 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Tá Lả Pro - Gevent Edition</title>
+    <title>Tá Lả Online - Pro Table</title>
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <style>
-        body { font-family: 'Segoe UI', sans-serif; background: #1a1a1a; color: white; text-align: center; margin: 0; padding: 20px; }
-        .card { 
-            display: inline-block; width: 65px; height: 95px; background: white; border-radius: 8px; margin: 5px;
-            color: black; font-weight: bold; font-size: 22px; line-height: 95px; cursor: pointer;
-            box-shadow: 0 4px 8px rgba(0,0,0,0.5); vertical-align: top;
+        body { font-family: 'Segoe UI', sans-serif; background: #1a472a; color: white; margin: 0; overflow: hidden; }
+        #game-ui { 
+            display: grid; 
+            grid-template-areas: ". top ." "left center right" ". bottom .";
+            grid-template-columns: 280px 1fr 280px; grid-template-rows: 180px 1fr 260px;
+            height: 100vh; width: 100vw;
         }
-        .red { color: #e74c3c; } .black { color: #2c3e50; }
-        #lobby { background: #2c3e50; padding: 30px; border-radius: 15px; width: 350px; margin: 50px auto; }
-        .btn { padding: 12px 20px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; margin: 5px; }
-        .btn-quit { background: #c0392b; color: white; margin-top: 20px; }
-        .score-pill { display: inline-block; background: #34495e; padding: 5px 15px; border-radius: 20px; margin: 5px; border: 1px solid #7f8c8d; }
+        .player-slot { display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
+        .slot-bottom { grid-area: bottom; background: rgba(0,0,0,0.5); border-radius: 20px 20px 0 0; }
+        .avatar { width: 55px; height: 55px; background: #34495e; border-radius: 50%; border: 3px solid #7f8c8d; line-height: 55px; text-align: center; font-weight: bold; font-size: 20px; }
+        .active-turn { border-color: #f1c40f !important; box-shadow: 0 0 15px gold; }
+        
+        .card { 
+            display: inline-block; width: 45px; height: 65px; background: white; color: black; border-radius: 4px; 
+            margin: 2px; line-height: 65px; text-align: center; font-weight: bold; box-shadow: 0 2px 4px rgba(0,0,0,0.5); 
+        }
+        .my-card { width: 65px; height: 95px; line-height: 95px; font-size: 20px; cursor: grab; position: relative; transition: 0.2s; }
+        .red { color: #e74c3c; } .black { color: #222; }
+        .card-row { display: flex; flex-wrap: wrap; justify-content: center; min-height: 40px; width: 100%; }
+
+        .deck-stack {
+            width: 65px; height: 95px; background: #2c3e50; border: 2px solid white; border-radius: 8px;
+            position: relative; box-shadow: 2px 2px 0 #fff, 4px 4px 0 #2c3e50, 6px 6px 0 #fff;
+            display: flex; align-items: center; justify-content: center; cursor: pointer;
+        }
+        .discard-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8); color: gold; font-size: 14px; 
+            display: none; align-items: center; justify-content: center; border-radius: 8px;
+        }
+        .my-card:hover .discard-overlay { display: flex; }
+        .dragging { opacity: 0.3; }
+        #lobby { background: #2c3e50; padding: 40px; border-radius: 15px; width: 350px; margin: 100px auto; text-align: center; }
+        .btn { padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; margin: 5px; }
     </style>
 </head>
 <body>
+
     <div id="lobby">
-        <h2>Tá Lả Online</h2>
-        <input type="text" id="username" placeholder="Enter Name" style="width:80%; padding:10px; margin-bottom:10px;">
-        <button class="btn" style="background:#3498db; color:white;" onclick="createRoom()">Create Room</button>
-        <hr style="border:0; border-top:1px solid #555; margin:20px 0;">
-        <input type="text" id="room-input" placeholder="Room Code" style="width:80%; padding:10px; margin-bottom:10px;">
-        <button class="btn" style="background:#2ecc71; color:white;" onclick="joinRoom()">Join Room</button>
+        <h2>🎴 Tá Lả Online</h2>
+        <input type="text" id="username" placeholder="Tên của bạn" style="padding:10px; width:80%;">
+        <br><button class="btn" style="background:#3498db; color:white; margin-top:10px;" onclick="createRoom()">Tạo Phòng</button>
+        <br><input type="text" id="room-input" placeholder="Mã phòng" style="padding:10px; width:80%; margin-top:10px;">
+        <br><button class="btn" style="background:#2ecc71; color:white; margin-top:10px;" onclick="joinRoom()">Vào Phòng</button>
     </div>
 
     <div id="game-ui" style="display:none;">
-        <h3 id="room-header"></h3>
-        <div id="scoreboard"></div>
-        <p id="game-status" style="font-size:1.3em; color:#f1c40f;"></p>
-        
-        <div style="background:#34495e; padding:20px; border-radius:10px; min-height:120px; margin-bottom:20px;">
-            <h4>Pile:</h4>
-            <div id="pile-area"></div>
+        <div id="center-area" style="grid-area: center; text-align: center; display: flex; flex-direction: column; align-items: center;">
+            <h4 id="room-info"></h4>
+            <div id="draw-pile" class="deck-stack" style="display:none;" onclick="send('draw')"><span id="deck-count">0</span></div>
+            <div id="owner-panel"></div>
+            <div id="game-controls" style="display:none;">
+                <button id="eat-btn" class="btn" style="background:#e67e22; color:white;" onclick="send('eat')">ĂN BÀI</button>
+            </div>
         </div>
-
-        <div id="turn-actions">
-            <button id="draw-btn" class="btn" style="background:#27ae60; color:white;" onclick="send('draw')">Draw Card</button>
-            <button id="eat-btn" class="btn" style="background:#e67e22; color:white;" onclick="send('eat')">Eat Discard</button>
-        </div>
-
-        <h4>Your Hand:</h4>
-        <div id="hand-area"></div>
-        <div id="owner-panel"></div>
-        <button class="btn btn-quit" onclick="quitMatch()">Quit Match</button>
+        <div id="player-bottom" class="player-slot slot-bottom"></div>
+        <div id="player-left" class="player-slot" style="grid-area:left"></div>
+        <div id="player-top" class="player-slot" style="grid-area:top"></div>
+        <div id="player-right" class="player-slot" style="grid-area:right"></div>
     </div>
 
     <script>
         const socket = io();
-        let user = "", room = "", isOwner = false;
+        let myUser = localStorage.getItem('phom_name') || "";
+        let curRoom = "{{ room_id }}";
+        let localHand = [];
+
+        window.onload = () => {
+            if(myUser) document.getElementById('username').value = myUser;
+            if(curRoom && curRoom !== "None" && myUser) socket.emit('join_room', {username: myUser, room: curRoom});
+        };
 
         function createRoom() {
-            user = document.getElementById('username').value.toLowerCase();
-            socket.emit('create_room', {username: user});
+            myUser = document.getElementById('username').value.trim().toLowerCase();
+            localStorage.setItem('phom_name', myUser);
+            socket.emit('create_room', {username: myUser});
         }
 
-        function joinRoom() {
-            user = document.getElementById('username').value.toLowerCase();
-            room = document.getElementById('room-input').value.toUpperCase();
-            socket.emit('join_room', {username: user, room: room});
+        function joinRoom(override) {
+            myUser = document.getElementById('username').value.trim().toLowerCase();
+            let code = override || document.getElementById('room-input').value.trim().toUpperCase();
+            localStorage.setItem('phom_name', myUser);
+            socket.emit('join_room', {username: myUser, room: code});
         }
 
-        socket.on('room_data', data => renderLobby(data));
-        socket.on('game_terminated', data => { alert(data.msg); renderLobby(data); });
-
-        function renderLobby(data) {
-            room = data.room;
-            isOwner = (data.owner === user);
+        socket.on('room_data', d => {
+            curRoom = d.room;
+            window.history.pushState({}, '', '/rooms/'+curRoom);
             document.getElementById('lobby').style.display = 'none';
-            document.getElementById('game-ui').style.display = 'block';
-            document.getElementById('room-header').innerText = `Room: ${room} | Owner: ${data.owner}`;
-            
-            const panel = document.getElementById('owner-panel');
-            panel.innerHTML = "";
-            if (isOwner) {
-                if (data.players.length === 4) {
-                    panel.innerHTML = `<button class="btn" style="background:#f1c40f; width:100%; font-size:1.2em;" onclick="socket.emit('start_game',{room:room, user:user})">START MATCH</button>`;
-                } else {
-                    panel.innerHTML = `<p>Waiting for players (${data.players.length}/4)...</p>`;
-                }
-            }
-        }
-
-        function send(type, card = null) {
-            socket.emit('action', {room: room, user: user, type: type, card: card});
-        }
-
-        function quitMatch() {
-            if(confirm("Stop the game for everyone?")) socket.emit('quit_game', {room: room, user: user});
-        }
-
-        socket.on('sync', data => {
-            document.getElementById('game-status').innerText = `${data.turn}'s Turn (${data.phase})`;
-            
-            const sArea = document.getElementById('scoreboard');
-            sArea.innerHTML = "";
-            for (let p in data.balances) sArea.innerHTML += `<span class="score-pill">${p}: ${data.balances[p]}</span>`;
-
-            const hArea = document.getElementById('hand-area');
-            hArea.innerHTML = "";
-            (data.hands[user] || []).forEach(c => {
-                const d = document.createElement('div');
-                d.className = `card ${c.color}`;
-                d.innerHTML = c.rank + c.suit;
-                d.onclick = () => send('discard', c);
-                hArea.appendChild(d);
-            });
-
-            const pArea = document.getElementById('pile-area');
-            pArea.innerHTML = "";
-            if(data.pile.length > 0) {
-                const last = data.pile[data.pile.length-1];
-                pArea.innerHTML = `<div class="card ${last.color}">${last.rank}${last.suit}</div>`;
-            }
-
-            document.getElementById('draw-btn').disabled = (data.turn !== user || data.phase !== 'selection');
-            document.getElementById('eat-btn').disabled = (data.turn !== user || data.phase !== 'selection' || data.pile.length === 0);
+            document.getElementById('game-ui').style.display = 'grid';
+            document.getElementById('room-info').innerText = "ROOM: " + curRoom;
         });
 
-        socket.on('game_over', data => { alert(`Winner! ${data.type}`); });
+        socket.on('sync', data => {
+            const players = data.players;
+            const myIdx = players.indexOf(myUser);
+            const isPlaying = data.phase !== 'lobby';
+
+            // Order Reconciliation
+            if(isPlaying) {
+                const sHand = data.hands[myUser] || [];
+                if (localHand.length < sHand.length) {
+                    const sHashes = sHand.map(c => JSON.stringify(c));
+                    const lHashes = localHand.map(c => JSON.stringify(c));
+                    const newCard = sHashes.find(h => !lHashes.includes(h));
+                    if (newCard) localHand.push(JSON.parse(newCard));
+                } else if (localHand.length > sHand.length || localHand.length === 0) {
+                    localHand = sHand;
+                }
+            }
+
+            // Deck
+            const dPile = document.getElementById('draw-pile');
+            if(isPlaying && data.deck_count > 0) {
+                dPile.style.display = 'flex';
+                document.getElementById('deck-count').innerText = data.deck_count;
+            } else { dPile.style.display = 'none'; }
+
+            // Start Btn
+            const op = document.getElementById('owner-panel');
+            if(!isPlaying && players.length === 4 && myUser === players[0]) {
+                op.innerHTML = `<button class="btn" style="background:gold;" onclick="socket.emit('start_game',{room:curRoom, user:myUser})">BẮT ĐẦU</button>`;
+            } else { op.innerHTML = isPlaying ? "" : "Chờ đủ 4 người..."; }
+
+            document.getElementById('game-controls').style.display = isPlaying ? "block" : "none";
+            document.getElementById('eat-btn').disabled = (data.turn !== myUser || data.phase !== 'draw');
+
+            ['bottom', 'left', 'top', 'right'].forEach((pos, i) => {
+                const slot = document.getElementById(`player-${pos}`);
+                const pIdx = (myIdx + i) % 4;
+                if (pIdx >= players.length) { slot.innerHTML = "Trống"; return; }
+                const name = players[pIdx];
+                const isTurn = (data.turn === name && isPlaying);
+
+                let html = `
+                    <div class="avatar ${isTurn ? 'active-turn' : ''}">${name[0].toUpperCase()}</div>
+                    <div style="font-size:12px; font-weight:bold;">${name} (💰 ${data.balances[name] || 0})</div>
+                    <div class="card-row">${(data.player_discards[name] || []).map(c => `<div class="card ${c.color}">${c.rank}${c.suit}</div>`).join('')}</div>
+                    <div class="card-row" style="color:gold; font-size:10px;">Ăn: ${(data.eaten_cards[name] || []).map(c => c.rank+c.suit).join(', ')}</div>
+                `;
+
+                if (pos === 'bottom') {
+                    html += `<div class="card-row" id="my-hand-row"></div>`;
+                    slot.innerHTML = html;
+                    if(isPlaying) renderHand(data.turn === myUser && data.phase === 'discard');
+                } else { slot.innerHTML = html; }
+            });
+        });
+
+        function renderHand(canDiscard) {
+            const row = document.getElementById('my-hand-row');
+            row.innerHTML = "";
+            localHand.forEach((c, idx) => {
+                const d = document.createElement('div');
+                d.className = `card my-card ${c.color}`;
+                d.innerHTML = c.rank + c.suit;
+                d.draggable = true;
+                if(canDiscard) {
+                    const over = document.createElement('div');
+                    over.className = "discard-overlay"; over.innerText = "Đánh";
+                    over.onclick = (e) => { e.stopPropagation(); send('discard', c); };
+                    d.appendChild(over);
+                }
+                d.ondragstart = e => { e.dataTransfer.setData('idx', idx); e.target.classList.add('dragging'); };
+                d.ondragover = e => e.preventDefault();
+                d.ondrop = e => {
+                    const from = e.dataTransfer.getData('idx');
+                    const item = localHand.splice(from, 1)[0];
+                    localHand.splice(idx, 0, item);
+                    renderHand(canDiscard);
+                };
+                d.ondragend = e => e.target.classList.remove('dragging');
+                row.appendChild(d);
+            });
+        }
+
+        function send(t, c=null) { socket.emit('action', {room: curRoom, user: myUser, type: t, card: c}); }
         socket.on('error', m => alert(m));
+        socket.on('game_over', d => alert("Kết thúc! Xem điểm trong terminal."));
     </script>
 </body>
 </html>

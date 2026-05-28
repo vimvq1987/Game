@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Tá Lả Leaderboard</title>
+    <style>
+        body { font-family: sans-serif; background: #222; color: white; text-align: center; }
+        table { margin: 20px auto; border-collapse: collapse; width: 50%; }
+        th, td { border: 1px solid #444; padding: 10px; }
+        th { background: #333; }
+    </style>
+</head>
+<body>
+    <h1>Top 10 Players</h1>
+    <table>
+        <tr>
+            <th>Rank</th>
+            <th>Username</th>
+            <th>Balance</th>
+            <th>Wins</th>
+        </tr>
+        {% for p in players %}
+        <tr>
+            <td>{{ loop.index }}</td>
+            <td>{{ p.username }}</td>
+            <td>{{ p.balance }}</td>
+            <td>{{ p.total_wins }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    <a href="/" style="color: #4CAF50;">Back to Game</a>
+</body>
+</html>
